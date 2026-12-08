@@ -209,3 +209,15 @@
                    backend (a2a-protocol:make-a2a-message :text "via-gf"))))
       (ok (typep result 'a2a-protocol:a2a-stream-result))
       (ok (= 3 (length (a2a-protocol:a2a-stream-events result)))))))
+
+(deftest clack-body-limits
+  ;; #11: the body goes through http-server-protocol's reader.
+  (let ((app (a2a-backend-jsonrpc:make-a2a-app (%agent))))
+    (let ((http-server-protocol:*max-request-body-bytes* 16))
+      (ok (eql 413 (first (funcall app (list :request-method :post :path-info "/"
+                                             :raw-body (%send-body "too long a body")))))
+          "over the limit: 413"))
+    (ok (eql 400 (first (funcall app (list :request-method :post :path-info "/"
+                                           :raw-body (coerce #(123 255 125)
+                                                             '(vector (unsigned-byte 8)))))))
+        "bad UTF-8: 400")))

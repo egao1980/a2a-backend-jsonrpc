@@ -81,32 +81,6 @@
                :data (gethash "data" err))
         (gethash "result" msg))))
 
-(defun %slurp-stream (stream)
-  (if (and (open-stream-p stream)
-           (ignore-errors
-             (let ((et (stream-element-type stream)))
-               (and et (subtypep et 'character)))))
-      (with-output-to-string (out)
-        (loop for c = (read-char stream nil :eof)
-              until (eq c :eof)
-              do (write-char c out)))
-      (let ((bytes (make-array 0 :element-type '(unsigned-byte 8)
-                                  :adjustable t :fill-pointer 0)))
-        (loop for b = (read-byte stream nil :eof)
-              until (eq b :eof)
-              do (vector-push-extend b bytes))
-        (%octets-to-string bytes))))
-
-(defun slurp-env-body (env)
-  (let ((raw (getf env :raw-body)))
-    (cond
-      ((null raw) "")
-      ((stringp raw) raw)
-      ((and (vectorp raw) (not (stringp raw)))
-       (%octets-to-string raw))
-      ((streamp raw) (%slurp-stream raw))
-      (t (princ-to-string raw)))))
-
 (defun %decode-body (body content-type)
   (if (and (stringp content-type)
            (search "text/event-stream" content-type :test #'char-equal))
@@ -202,7 +176,9 @@
 
 (defun make-a2a-app (agent &key path card)
   "Clack app: GET well-known Agent Card; POST JSON-RPC.
-   SendStreamingMessage / SubscribeToTask → SSE of JSON-RPC results."
+   SendStreamingMessage / SubscribeToTask → SSE of JSON-RPC results.
+   Request bodies: HTTP-SERVER-PROTOCOL:REQUEST-BODY-TEXT (limit
+   *MAX-REQUEST-BODY-BYTES*); a body error answers its status (413, 400, 415)."
   (lambda (env)
     (block app
       (let ((path-info (or (getf env :path-info) "/"))
@@ -217,7 +193,10 @@
         (unless (eq method :post)
           (return-from app
             '(405 (:content-type "text/plain" :allow "GET, POST") ("GET or POST"))))
-        (let* ((body (slurp-env-body env))
+        (let* ((body (handler-case (http-server-protocol:request-body-text env)
+                       (http-server-protocol:request-body-error (c)
+                         (return-from app
+                           (http-server-protocol:request-body-error-response c)))))
                (msg (rpc-protocol:decode-message body))
                (rpc-method (gethash "method" msg))
                (params (gethash "params" msg))
