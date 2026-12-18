@@ -239,7 +239,9 @@
 
 (deftest live-tasks-are-scoped-to-the-caller
   (http-server-backend-hunchentoot:use-hunchentoot-backend)
-  (let ((http-protocol:*http-backend* (http-backend-dexador:make-dexador-backend))
+  (let ((http-backend-async:*event-backend-maker*
+          (lambda () (event-backend-libuv:make-libuv-backend)))
+        (http-protocol:*http-backend* (http-backend-async:make-async-backend))
         (port (%free-port)))
     (http-server-protocol:with-server
         (s (a2a-backend-jsonrpc:make-a2a-app (%input-required-agent)
@@ -274,7 +276,9 @@
 
 (deftest without-authenticate-every-caller-is-anonymous
   (http-server-backend-hunchentoot:use-hunchentoot-backend)
-  (let ((http-protocol:*http-backend* (http-backend-dexador:make-dexador-backend))
+  (let ((http-backend-async:*event-backend-maker*
+          (lambda () (event-backend-libuv:make-libuv-backend)))
+        (http-protocol:*http-backend* (http-backend-async:make-async-backend))
         (port (%free-port)))
     (http-server-protocol:with-server
         (s (a2a-backend-jsonrpc:make-a2a-app (%input-required-agent))
