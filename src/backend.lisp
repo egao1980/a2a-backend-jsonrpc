@@ -30,11 +30,13 @@
     ("accept" . "application/json, text/event-stream")))
 
 (defun make-jsonrpc-a2a-transport
-    (&key url (protocol-version a2a-protocol:+a2a-protocol-version+))
+    (&key url (protocol-version a2a-protocol:+a2a-protocol-version+) headers)
+  "HEADERS (0.3.0): extra request headers, an alist, e.g. credentials the
+server's :AUTHENTICATE reads."
   (make-instance 'jsonrpc-a2a-transport
                  :url url
                  :protocol-version protocol-version
-                 :headers (%a2a-transport-headers protocol-version)))
+                 :headers (append headers (%a2a-transport-headers protocol-version))))
 
 (defun %transport (backend)
   (or (backend-transport backend)
@@ -163,10 +165,11 @@
                      :data (rpc-protocol:encode-response ev :id id))))
                  events)))
 
-(defun %dispatch (agent method params &key protocol-version)
+(defun %dispatch (agent method params &key protocol-version principal)
   (handler-case
       (a2a-protocol:dispatch-a2a-method agent method params
-                                        :protocol-version protocol-version)
+                                        :protocol-version protocol-version
+                                        :principal principal)
     (a2a-protocol:a2a-error (c)
       (error 'rpc-protocol:rpc-error
              :message (or (a2a-protocol:a2a-error-message c) "a2a error")
@@ -174,11 +177,15 @@
                        rpc-protocol:+internal-error+)
              :data (a2a-protocol:a2a-error-data c)))))
 
-(defun make-a2a-app (agent &key path card)
+(defun make-a2a-app (agent &key path card authenticate)
   "Clack app: GET well-known Agent Card; POST JSON-RPC.
    SendStreamingMessage / SubscribeToTask → SSE of JSON-RPC results.
    Request bodies: HTTP-SERVER-PROTOCOL:REQUEST-BODY-TEXT (limit
-   *MAX-REQUEST-BODY-BYTES*); a body error answers its status (413, 400, 415)."
+   *MAX-REQUEST-BODY-BYTES*); a body error answers its status (413, 400, 415).
+   AUTHENTICATE (0.3.0): a function of the Clack env → principal or NIL, called
+   once per POST; the call runs as that principal (DISPATCH-A2A-METHOD
+   :PRINCIPAL, RPC-PROTOCOL:*RPC-PRINCIPAL* bound too): a task is seen only by
+   the caller that created it. NIL, or no AUTHENTICATE, is the anonymous caller."
   (lambda (env)
     (block app
       (let ((path-info (or (getf env :path-info) "/"))
@@ -209,28 +216,31 @@
                     (list (rpc-protocol:encode-error-response
                            rpc-protocol:+invalid-request+ "missing method"
                            :id id)))))
-          (handler-case
-              (let ((result (%dispatch agent rpc-method params
-                                       :protocol-version ver)))
-                (if (typep result 'a2a-protocol:a2a-stream-result)
-                    (list 200
-                          '(:content-type "text/event-stream; charset=utf-8"
-                            :cache-control "no-cache")
-                          (list (%sse-rpc-events
-                                 (or id 1)
-                                 (a2a-protocol:a2a-stream-events result))))
-                    (list 200
-                          '(:content-type "application/json; charset=utf-8")
-                          (list (if id
-                                    (rpc-protocol:encode-response result :id id)
-                                    "")))))
-            (rpc-protocol:rpc-error (c)
-              (list 200
-                    '(:content-type "application/json; charset=utf-8")
-                    (list (rpc-protocol:encode-error-response
-                           (rpc-protocol:rpc-error-code c)
-                           (or (rpc-protocol:rpc-error-message c) "rpc error")
-                           :id id :data (rpc-protocol:rpc-error-data c)))))))))))
+          (let ((principal (and authenticate (funcall authenticate env))))
+            (handler-case
+                (let ((result (let ((rpc-protocol:*rpc-principal* principal))
+                                (%dispatch agent rpc-method params
+                                           :protocol-version ver
+                                           :principal principal))))
+                  (if (typep result 'a2a-protocol:a2a-stream-result)
+                      (list 200
+                            '(:content-type "text/event-stream; charset=utf-8"
+                              :cache-control "no-cache")
+                            (list (%sse-rpc-events
+                                   (or id 1)
+                                   (a2a-protocol:a2a-stream-events result))))
+                      (list 200
+                            '(:content-type "application/json; charset=utf-8")
+                            (list (if id
+                                      (rpc-protocol:encode-response result :id id)
+                                      "")))))
+              (rpc-protocol:rpc-error (c)
+                (list 200
+                      '(:content-type "application/json; charset=utf-8")
+                      (list (rpc-protocol:encode-error-response
+                             (rpc-protocol:rpc-error-code c)
+                             (or (rpc-protocol:rpc-error-message c) "rpc error")
+                             :id id :data (rpc-protocol:rpc-error-data c))))))))))))
 
 (defun %ensure-http ()
   (unless http-protocol:*http-backend*
