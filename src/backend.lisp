@@ -83,14 +83,27 @@ server's :AUTHENTICATE reads."
                :data (gethash "data" err))
         (gethash "result" msg))))
 
+(defparameter +skip-sse-event+ (list 'skip-sse-event)
+  "Sentinel an empty-data SSE event decodes to before %RPC-STREAM drops it.")
+
+(defun %empty-sse-data-p (event)
+  (let ((data (sse-protocol:sse-event-data event)))
+    (and (stringp data) (zerop (length data)))))
+
+(defmethod rpc-backend-http:http-rpc-decode-event
+    ((transport jsonrpc-a2a-transport) event)
+  (if (%empty-sse-data-p event)
+      +skip-sse-event+
+      (call-next-method)))
+
 (defun %decode-body (body content-type)
   (if (and (stringp content-type)
            (search "text/event-stream" content-type :test #'char-equal))
-      (mapcar (lambda (ev)
-                (%raise-rpc (rpc-protocol:decode-message
-                             (sse-protocol:sse-event-data ev))))
-              (with-input-from-string (s body)
-                (sse-protocol:collect-sse-events s)))
+      (loop for ev in (with-input-from-string (s body)
+                        (sse-protocol:collect-sse-events s))
+            unless (%empty-sse-data-p ev)
+              collect (%raise-rpc (rpc-protocol:decode-message
+                                   (sse-protocol:sse-event-data ev))))
       (%raise-rpc (rpc-protocol:decode-message body))))
 
 (defun %a2a-headers (transport)
@@ -142,7 +155,8 @@ server's :AUTHENTICATE reads."
        (unwind-protect
             (loop for ev = (rpc-protocol:rpc-recv stream)
                   until (eq ev :eof)
-                  collect ev)
+                  unless (eq ev +skip-sse-event+)
+                    collect ev)
          (rpc-protocol:rpc-close stream))))))
 
 (defun %stream-events (backend method params)

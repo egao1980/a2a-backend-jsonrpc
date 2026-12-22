@@ -200,6 +200,45 @@
           (ok (gethash "artifactUpdate" (second events)))
           (ok (gethash "statusUpdate" (third events))))))))
 
+(deftest live-http-skips-empty-sse-data-event
+  (with-live-http
+    (let* ((port (%free-port))
+           (body (concatenate
+                  'string
+                  (sse-protocol:encode-sse-event
+                   (sse-protocol:make-sse-event
+                    :data (rpc-protocol:encode-response
+                           (a2a-protocol:json-object "first" 1) :id 9)))
+                  (format nil "data:~C~C" #\Newline #\Newline)
+                  (sse-protocol:encode-sse-event
+                   (sse-protocol:make-sse-event
+                    :data (rpc-protocol:encode-response
+                           (a2a-protocol:json-object "second" 2) :id 9))))))
+      (http-server-protocol:with-server
+          (s (lambda (env)
+               (declare (ignore env))
+               (list 200 '(:content-type "text/event-stream; charset=utf-8")
+                     (list body)))
+             :host "127.0.0.1" :port port)
+        (sleep 0.2)
+        (let* ((transport (a2a-backend-jsonrpc:make-jsonrpc-a2a-transport
+                           :url (format nil "http://127.0.0.1:~a/" port)))
+               (results (rpc-protocol:rpc-call
+                         "SendMessage"
+                         (a2a-protocol:json-object "x" 1)
+                         :transport transport)))
+          (ok (= 2 (length results)))
+          (ok (eql 1 (gethash "first" (first results))))
+          (ok (eql 2 (gethash "second" (second results))))
+          (let* ((backend (a2a-backend-jsonrpc:make-jsonrpc-a2a-backend
+                           :transport transport))
+                 (result (a2a-protocol:stream-message
+                          backend (a2a-protocol:make-a2a-message :text "hi")))
+                 (events (a2a-protocol:a2a-stream-events result)))
+            (ok (= 2 (length events)))
+            (ok (eql 1 (gethash "first" (first events))))
+            (ok (eql 2 (gethash "second" (second events))))))))))
+
 ;;; #14: make-a2a-app :authenticate → dispatch-a2a-method :principal.
 
 (defun %header-principal (env)
