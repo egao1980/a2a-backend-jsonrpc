@@ -1,5 +1,5 @@
 (defsystem "a2a-backend-jsonrpc"
-  :version "0.3.0"
+  :version "0.3.1"
   :description "JSON-RPC 2.0 + SSE binding for a2a-protocol"
   :author "Nikolai Matiushev"
   :license "MIT"

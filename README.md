@@ -28,6 +28,7 @@ CI: canned [`cl-repository`](https://github.com/egao1980/cl-repository) (`test-s
 
 ## Changes
 
+- 0.3.1: skip empty-data SSE events (`data:` with no payload) before JSON decoding, in the unary SSE response decoder and in `stream-message`/`resubscribe-task` event streams (#12).
 - 0.3.0: `make-a2a-app :authenticate` passes the caller to `dispatch-a2a-method` (#14); `make-jsonrpc-a2a-transport :headers`. Needs rpc-protocol 0.3.0.
 
 ## License
