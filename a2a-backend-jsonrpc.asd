@@ -1,9 +1,9 @@
 (defsystem "a2a-backend-jsonrpc"
-  :version "0.3.1"
+  :version "0.3.2"
   :description "JSON-RPC 2.0 + SSE binding for a2a-protocol"
   :author "Nikolai Matiushev"
   :license "MIT"
-  :depends-on ((:version "a2a-protocol" "0.3.0")
+  :depends-on ((:version "a2a-protocol" "0.8.0")
                (:version "rpc-protocol" "0.3.0") "rpc-protocol-json"
                "rpc-backend-http" "sse-protocol" "http-protocol"
                (:version "http-server-protocol" "0.8.0") "babel")
